@@ -87,18 +87,19 @@ label.f{display:block;font-size:13px;font-weight:700;margin:14px 0 6px;color:#db
 header.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:12px 18px;
   padding-top:calc(12px + env(safe-area-inset-top));background:rgba(15,31,61,.86);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 header.top img{width:42px;height:42px;border-radius:50%}
+header.top>div:nth-child(2){min-width:0;overflow:hidden}header.top .t2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header.top .t1{font-weight:900;font-size:16px;line-height:1.1}
 header.top .t2{font-size:12px;color:var(--muted)}
 header.top .sp{flex:1}
 .avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--blue2),var(--blue));display:grid;place-items:center;
   font-weight:900;cursor:pointer;border:2px solid var(--yellow);font-size:14px}
-.role-chip{font-size:10px;font-weight:900;letter-spacing:1px;padding:4px 8px;border-radius:20px;background:var(--yellow);color:var(--navy)}
+.role-chip{white-space:nowrap;font-size:10px;font-weight:900;letter-spacing:1px;padding:4px 8px;border-radius:20px;background:var(--yellow);color:var(--navy)}
 .role-chip.l{background:var(--blue2);color:#fff}
 main{max-width:980px;margin:0 auto;padding:18px}
 nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;display:flex;justify-content:center;
   padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(12,25,50,.94);backdrop-filter:blur(14px);border-top:1px solid var(--line)}
 nav.tabs .in{display:flex;gap:4px;max-width:640px;width:100%}
-nav.tabs button{flex:1;background:none;border:0;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px;
+nav.tabs button{flex:1;min-width:0;background:none;border:0;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px;
   padding:7px 2px;border-radius:14px;cursor:pointer;font-size:11px;font-weight:700;transition:.2s}
 nav.tabs button svg{width:23px;height:23px}
 nav.tabs button.on{color:var(--navy);background:var(--yellow)}
@@ -248,6 +249,9 @@ textarea.inp{min-height:90px;resize:vertical}
     <h1>Willkommen zurück!</h1>
     <p class="lead">Melden Sie sich bei der ESM Mödling App an</p>
 
+    <div class="segs" id="roleSeg" style="justify-content:center;margin-bottom:4px">
+      <button type="button" class="seg on" data-r="schueler">🎒 Schüler/in</button>
+      <button type="button" class="seg" data-r="lehrer">🧑‍🏫 Lehrer/in</button></div>
     <label class="f" for="fn">Geben Sie Ihren Vor- und Nachnamen ein</label>
     <div class="row2">
       <input class="inp" id="fn" placeholder="Vorname" autocomplete="given-name" required>
@@ -261,6 +265,10 @@ textarea.inp{min-height:90px;resize:vertical}
     <div class="pw"><input class="inp" id="pw" type="password" placeholder="Mindestens 4 Zeichen" autocomplete="current-password" required>
       <button type="button" id="pwEye">Zeigen</button></div>
 
+    <div id="codeWrap" class="hidden">
+      <label class="f" for="tcode">Lehrer-Code (nur beim ersten Mal)</label>
+      <input class="inp" id="tcode" placeholder="Code von der Schulleitung" autocomplete="off">
+    </div>
     <div id="clsWrap" class="hidden">
       <label class="f" for="cls">Neu hier? Wählen Sie Ihre Klasse</label>
       <select class="inp" id="cls"></select>
@@ -293,7 +301,9 @@ textarea.inp{min-height:90px;resize:vertical}
    ESM Mödling – Schüler-App  (Daten lokal im Browser)
    ========================================================= */
 const LOGO = document.querySelector('#splash img').src;
-const ADMIN_NAME = 'leo lichal-kratochvil';
+const ADMIN_KEY = 'leolichalkratochvil';
+const isAdminName=n=>String(n).toLowerCase().normalize('NFD').replace(/[^a-z]/g,'')===ADMIN_KEY;
+const TEACHER_CODE_DEFAULT='ESM2026';
 const CLASSES = ['1A','1B','1C','2A','2B','2C','3A','3B','3C','4A','4B','4C'];
 const DAYS = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag'];
 const DAYS_S = ['Mo','Di','Mi','Do','Fr'];
@@ -364,10 +374,11 @@ function ago(ts){const s=(Date.now()-ts)/1000;if(s<60)return 'gerade eben';if(s<
   return new Date(ts).toLocaleDateString('de-AT',{day:'numeric',month:'short'});}
 
 /* ---------- Session ---------- */
+let LOGIN_ROLE='schueler';
 let ME=null, TAB='home', VIEW_AS=null; // VIEW_AS: admin previewing as student
 function session(){return localStorage.getItem('esm_sess')||sessionStorage.getItem('esm_sess');}
 function setSession(id,stay){localStorage.removeItem('esm_sess');sessionStorage.removeItem('esm_sess');(stay?localStorage:sessionStorage).setItem('esm_sess',id);}
-function logout(){localStorage.removeItem('esm_sess');sessionStorage.removeItem('esm_sess');ME=null;VIEW_AS=null;$('#app').classList.add('hidden');showLogin();}
+function logout(){clearInterval(window._tick);closeSheet();localStorage.removeItem('esm_sess');sessionStorage.removeItem('esm_sess');ME=null;VIEW_AS=null;TAB='home';$('#app').classList.add('hidden');showLogin();}
 const role=()=>VIEW_AS||ME.role;
 const isTeacher=()=>role()==='lehrer'||role()==='admin';
 const isAdmin=()=>role()==='admin';
@@ -389,16 +400,23 @@ function splash(){
 /* ---------- LOGIN ---------- */
 function showLogin(){
   $('#login').classList.remove('hidden');
+  LOGIN_ROLE='schueler';document.querySelectorAll('#roleSeg .seg').forEach(x=>x.classList.toggle('on',x.dataset.r==='schueler'));$('#loginErr').classList.add('hidden');if(typeof updLogin==='function')updLogin();
   $('#cls').innerHTML=CLASSES.map(c=>`<option>${c}</option>`).join('');
 }
 $('#pwEye').onclick=()=>{const p=$('#pw');p.type=p.type==='password'?'text':'password';$('#pwEye').textContent=p.type==='password'?'Zeigen':'Verbergen';};
-function findUser(){const n=norm($('#fn').value+' '+$('#ln').value);return DB.users.find(u=>norm(u.name)===n);}
-['fn','ln'].forEach(i=>$('#'+i).addEventListener('input',()=>{
-  const n=norm($('#fn').value+' '+$('#ln').value);
-  const isNew=$('#fn').value.trim()&&$('#ln').value.trim()&&!findUser()&&n!==ADMIN_NAME;
-  $('#clsWrap').classList.toggle('hidden',!isNew);
+const nameKey=n=>String(n).toLowerCase().normalize('NFD').replace(/[^a-z]/g,'');
+function findUser(){const n=nameKey($('#fn').value+$('#ln').value);return DB.users.find(u=>nameKey(u.name)===n);}
+function updLogin(){
+  const full=$('#fn').value+' '+$('#ln').value, u=findUser();
+  const filled=$('#fn').value.trim()&&$('#ln').value.trim();
+  const isNew=filled&&!u&&!isAdminName(full);
+  $('#clsWrap').classList.toggle('hidden',!(isNew&&LOGIN_ROLE==='schueler'));
+  $('#codeWrap').classList.toggle('hidden',!(LOGIN_ROLE==='lehrer'&&!isAdminName(full)&&!(u&&(u.role==='lehrer'||u.role==='admin'))));
   $('#loginBtn').textContent=isNew?'Konto erstellen & anmelden':'Anmelden';
-}));
+}
+['fn','ln'].forEach(i=>$('#'+i).addEventListener('input',updLogin));
+$('#roleSeg').onclick=e=>{const b=e.target.closest('.seg');if(!b)return;LOGIN_ROLE=b.dataset.r;
+  document.querySelectorAll('#roleSeg .seg').forEach(x=>x.classList.toggle('on',x===b));updLogin();};
 $('#loginForm').onsubmit=async e=>{
   e.preventDefault();
   const err=m=>{const el=$('#loginErr');el.textContent=m;el.classList.remove('hidden');el.style.animation='none';el.offsetHeight;el.style.animation='';};
@@ -408,19 +426,24 @@ $('#loginForm').onsubmit=async e=>{
   if(!bd) return err('Bitte geben Sie Ihr Geburtsdatum ein.');
   if(pw.length<4) return err('Das Passwort muss mindestens 4 Zeichen haben.');
   const h=await hash(pw); let u=findUser();
+  const full=fn+' '+ln, admin=isAdminName(full);
+  const needCode=LOGIN_ROLE==='lehrer'&&!admin&&!(u&&(u.role==='lehrer'||u.role==='admin'));
+  if(needCode&&$('#tcode').value.trim().toUpperCase()!==(DB.teacherCode||TEACHER_CODE_DEFAULT).toUpperCase()) return err('Falscher Lehrer-Code. Den Code bekommen Sie von der Schulleitung.');
   if(u){
     if(u.birth&&u.birth!==bd) return err('Geburtsdatum stimmt nicht überein.');
     if(u.pw!==h) return err('Falsches Passwort. Bitte versuchen Sie es erneut.');
     if(!u.birth){u.birth=bd;}
+    if(needCode) u.role='lehrer';
   }else{
-    const name=fn.charAt(0).toUpperCase()+fn.slice(1)+' '+ln.charAt(0).toUpperCase()+ln.slice(1);
-    const admin=norm(name)===ADMIN_NAME;
-    u={id:uid(),name,birth:bd,pw:h,role:admin?'admin':'schueler',cls:admin?'4A':$('#cls').value,created:Date.now()};
+    const cap=x=>x.trim().replace(/\s+/g,' ').replace(/(^|[\s-])(\S)/g,(m,a,b)=>a+b.toUpperCase());
+    const name=admin?'Leo Lichal-Kratochvil':cap(fn)+' '+cap(ln);
+    u={id:uid(),name,birth:bd,pw:h,role:admin?'admin':LOGIN_ROLE==='lehrer'?'lehrer':'schueler',cls:(admin||LOGIN_ROLE==='lehrer')?null:$('#cls').value,created:Date.now()};
     DB.users.push(u);
   }
+  if(admin){u.role='admin';u.name='Leo Lichal-Kratochvil';}
   u.last=Date.now(); save();
   setSession(u.id,$('#stay').checked); ME=u;
-  $('#login').classList.add('hidden'); $('#loginForm').reset(); $('#stay').checked=true;
+  $('#login').classList.add('hidden'); $('#loginForm').reset(); $('#stay').checked=true; updLogin();
   startApp(true);
 };
 
@@ -435,12 +458,14 @@ const ICONS={
   admin:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>'
 };
 function tabsFor(){
-  const t=[['home','Start'],['plan','Stundenplan'],['termine','Termine'],['news','News']];
+  const t=[['home','Start'],['plan','Plan'],['termine','Termine'],['news','News']];
   if(isTeacher()) t.push(['panel','Lehrer']);
   if(isAdmin()) t.push(['admin','Admin']); else if(!isTeacher()) t.push(['tools','Tools']);
   return t;
 }
 function startApp(fresh){
+  if(isAdminName(ME.name)&&ME.role!=='admin'){ME.role='admin';save();}
+  if(ME.role!=='schueler'&&TAB==='tools')TAB='home';
   $('#app').classList.remove('hidden');
   if(fresh) toast('Hallo '+ME.name.split(' ')[0]+'! 👋');
   render();
@@ -451,11 +476,12 @@ function render(soft){
   document.body.classList.toggle('presenting',!!VIEW_AS);
   $('#hdrSub').textContent=role()==='schueler'?'Klasse '+myClass()+' · '+new Date().toLocaleDateString('de-AT',{weekday:'long',day:'numeric',month:'long'}):
     new Date().toLocaleDateString('de-AT',{weekday:'long',day:'numeric',month:'long'});
-  $('#roleChip').innerHTML=VIEW_AS?'<span class="role-chip l">SCHÜLER-ANSICHT</span>':ME.role==='admin'?'<span class="role-chip">ADMIN</span>':ME.role==='lehrer'?'<span class="role-chip l">LEHRER</span>':'';
+  $('#roleChip').innerHTML=VIEW_AS?'<span class="role-chip l">VORSCHAU</span>':ME.role==='admin'?'<span class="role-chip">ADMIN</span>':ME.role==='lehrer'?'<span class="role-chip l">LEHRER</span>':'';
   $('#avatar').textContent=initials(ME.name);
   $('#tabs').innerHTML=tabsFor().map(([k,l])=>`<button class="${TAB===k?'on':''}" onclick="go('${k}')">${ICONS[k]}<span>${l}</span></button>`).join('');
   const P={home:pHome,plan:pPlan,termine:pTermine,news:pNews,tools:pTools,panel:pPanel,admin:pAdmin}[TAB]||pHome;
-  const sy=window.scrollY; $('#main').innerHTML=`<div class="page"${soft?' style="animation:none"':''}>${P()}</div>`; if(soft)window.scrollTo(0,sy);
+  const back=VIEW_AS?`<div class="warn info" style="margin-bottom:14px;cursor:pointer" onclick="VIEW_AS=null;TAB='admin';render();toast('Zurück im Admin-Modus')"><div class="lab"><span class="dot"></span>Präsentation</div><div class="msg">Du siehst die App wie ein Schüler (Klasse ${myClass()}). Hier tippen = zurück zum Admin.</div></div>`:'';
+  const sy=window.scrollY; $('#main').innerHTML=back+`<div class="page"${soft?' style="animation:none"':''}>${P()}</div>`; if(soft)window.scrollTo(0,sy);
   afterRender&&afterRender(); afterRender=null;
 }
 let afterRender=null;
@@ -759,12 +785,15 @@ function pAdmin(){
   return `<h2 class="h">🛡️ Admin-Bereich</h2>
   <div class="hero" style="margin-bottom:14px"><img src="${LOGO}" alt=""><div class="hi">Administrator</div><div class="name" style="font-size:22px">${esc(ME.name)}</div>
    <div class="meta"><button class="btn btn-y btn-sm" onclick="VIEW_AS='schueler';TAB='home';render();toast('Schüler-Ansicht aktiv')">👁️ Als Schüler ansehen (Präsentation)</button>
+   <button class="btn btn-r btn-sm" onclick="TAB='panel';PANEL='alert';render()">⚠️ Lehrerpanel / Warnung senden</button>
    <button class="btn btn-g btn-sm" onclick="addTeacherSheet()">+ Lehrer anlegen</button></div></div>
   <div class="grid g3" style="grid-template-columns:repeat(2,1fr)">${st.map(s=>`<div class="stat"><b>${s[1]}</b><span>${s[0]}</span></div>`).join('')}</div>
-  <h3 class="h">Benutzer (${u.length})</h3><input class="inp" placeholder="🔎 Name oder Klasse suchen" value="${esc(ADM_Q)}" oninput="ADM_Q=this.value;render(true);setTimeout(()=>{const i=document.querySelector('main .inp');i.focus();i.setSelectionRange(99,99)})" style="margin-bottom:10px">
+  <h3 class="h">Benutzer (${u.length})</h3><input class="inp" placeholder="🔎 Name oder Klasse suchen" value="${esc(ADM_Q)}" id="admQ" oninput="ADM_Q=this.value;render(true);const i=$('#admQ');i.focus();i.setSelectionRange(99,99)" style="margin-bottom:10px">
   ${list.map(x=>`<div class="list-item"><div class="avatar" style="width:36px;height:36px;font-size:12px;border-width:${x.role==='schueler'?0:2}px">${initials(x.name)}</div>
     <div class="grow"><b>${esc(x.name)}</b><div class="sm">${x.role==='admin'?'Administrator':x.role==='lehrer'?'Lehrer/in':'Schüler/in · '+esc(x.cls)}${x.last?' · zuletzt '+ago(x.last):''}</div></div>
     ${x.id!==ME.id?`<button class="btn btn-g btn-sm" onclick="userSheet('${x.id}')">⋯</button>`:''}</div>`).join('')}
+  <h3 class="h">Lehrer-Zugang</h3><div class="card"><div class="small muted">Lehrkräfte wählen beim Anmelden „Lehrer/in“ und geben beim ersten Mal diesen Code ein:</div>
+   <div class="row2" style="margin-top:10px"><input class="inp" id="tcSet" value="${esc(DB.teacherCode||TEACHER_CODE_DEFAULT)}"><button class="btn btn-b" onclick="const v=$('#tcSet').value.trim();if(v.length<4)return toast('Mindestens 4 Zeichen');DB.teacherCode=v;save();toast('Lehrer-Code gespeichert ✓')">Speichern</button></div></div>
   <h3 class="h">Daten</h3><div class="grid g2">
    <button class="btn btn-g" onclick="exportData()">⬇️ Daten sichern (Export)</button>
    <label class="btn btn-g">⬆️ Daten laden (Import)<input type="file" accept=".json" class="hidden" onchange="importData(this)"></label>
